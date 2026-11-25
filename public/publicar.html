@@ -72,8 +72,15 @@ async function init() {
     const { data: ventas, error: errVentas } = await sb.from("orders")
       .select("id").eq("record_id", data.id)
       .in("status", ["pagada", "enviado", "entregado"]).limit(1);
-    // Ante la duda no dejamos editar: es peor cambiarle el disco a alguien que ya pagó.
-    if (errVentas || (ventas && ventas.length)) {
+
+    // Antes, cualquier falla de esta consulta mostraba "ya se vendió por
+    // SURCOGS" y echaba al vendedor. Eso escondía el error de verdad y nos
+    // hizo buscar el problema donde no estaba. Ahora cada caso dice lo suyo.
+    if (errVentas) {
+      toast("No pudimos chequear si este disco tiene compras: " + errVentas.message, true);
+      return;   // se queda en la pantalla: puede reintentar y leer el motivo
+    }
+    if (ventas && ventas.length) {
       toast("Ese disco ya se vendió por SURCOGS, no se puede editar", true);
       location.href = "/disco.html?id=" + data.id;
       return;
@@ -430,7 +437,10 @@ async function init() {
         if (!datos.photos) datos.photos = [];
         ({ error } = await sb.from("records").insert(datos));
       }
-      if (error) throw error;
+      if (error) throw new Error(
+        (editRec ? "No se pudo guardar el cambio" : "No se pudo publicar") +
+        ": " + (error.message || "error desconocido") +
+        (error.code ? " (" + error.code + ")" : ""));
       toast(editRec ? "¡Cambios guardados!" : "¡Disco publicado!");
       // Recien publicado va al catalogo: el disco queda arriba de todo y lo ve
       // igual que lo va a ver el que compra. Editado vuelve a su propio catalogo.
