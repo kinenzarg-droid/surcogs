@@ -522,7 +522,15 @@ async function renderPanel(user, perfil) {
 
   lista.querySelectorAll(".sel-estado").forEach(sel => sel.onchange = async () => {
     const { error } = await sb.from("records").update({ status: sel.value }).eq("id", sel.dataset.id);
-    error ? toast(error.message, true) : toast("Estado actualizado");
+    if (error) {
+      // Con el codigo adelante: "42501" es permisos, "23514" una restriccion
+      // de la base. Sin eso, un mensaje suelto no alcanza para saber que pasa.
+      toast("No se pudo cambiar a " + sel.value + ": " +
+            (error.message || "error desconocido") +
+            (error.code ? " (" + error.code + ")" : ""), true);
+      return;
+    }
+    toast("Estado actualizado");
   });
   lista.querySelectorAll(".btn-del").forEach(b => b.onclick = async () => {
     if (!confirm("¿Borrar este disco?")) return;
