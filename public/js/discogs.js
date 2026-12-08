@@ -12,6 +12,43 @@
 
 const API = "https://api.discogs.com";
 
+// ---- Token ---------------------------------------------------------------
+// Discogs cerro el acceso anonimo a su API: sin token toda consulta vuelve
+// 401 ("You must authenticate to access this resource"). Y pedirla desde
+// nuestro servidor tampoco sirve: Cloudflare sale a internet por IPs
+// compartidas con miles de sitios y Discogs cuenta el consumo de todos
+// juntos, asi que la cuota aparece agotada aunque nadie use SURCOGS.
+//
+// Por eso la consulta sale del navegador del vendedor, con token:
+//   1. El suyo, si lo cargo en Mi cuenta. Cuota propia de 60 por minuto.
+//   2. Si no, el de SURCOGS, que entrega /api/discogs-token solo a quien
+//      esta logueado. Compartido, pero alcanza de sobra y es rotable.
+const LLAVE_TOKEN = "sc_discogs_token";
+let tokenCompartido = null;
+
+export function tokenPropio() {
+  try { return (localStorage.getItem(LLAVE_TOKEN) || "").trim(); } catch (_) { return ""; }
+}
+
+export function guardarTokenPropio(t) {
+  const v = String(t || "").trim();
+  try { v ? localStorage.setItem(LLAVE_TOKEN, v) : localStorage.removeItem(LLAVE_TOKEN); } catch (_) {}
+}
+
+async function conseguirToken(cabeceras) {
+  const propio = tokenPropio();
+  if (propio) return propio;
+  if (tokenCompartido !== null) return tokenCompartido;
+  try {
+    const r = await fetch("/api/discogs-token", { headers: cabeceras || {} });
+    const j = await r.json().catch(() => ({}));
+    tokenCompartido = j.token || "";
+  } catch (_) {
+    tokenCompartido = "";
+  }
+  return tokenCompartido;
+}
+
 // Discogs agrega " (2)" al final del nombre cuando hay artistas homónimos.
 const limpiarNombre = (s) => String(s || "").replace(/\s\(\d+\)$/, "");
 
@@ -98,10 +135,21 @@ function emparejarAudio(d) {
   return { tracks, videos_extra: extra };
 }
 
-async function pedir(url) {
-  const r = await fetch(url, { headers: { Accept: "application/json" } });
+// El token va en la direccion y no en una cabecera a proposito: una cabecera
+// Authorization obliga al navegador a pedir permiso antes (preflight) y
+// Discogs no lo contesta. Asi queda un GET simple y sale derecho.
+async function pedir(url, tk) {
+  const u = url + (tk ? (url.includes("?") ? "&" : "?") + "token=" + encodeURIComponent(tk) : "");
+  const r = await fetch(u, { headers: { Accept: "application/json" } });
   if (r.status === 404) throw new Error("No encontré ese disco en Discogs");
-  if (r.status === 429) throw new Error("Discogs está limitando las consultas. Esperá un minuto.");
+  if (r.status === 401) {
+    throw new Error("Discogs pide identificarse para dar los datos. Cargá tu token de Discogs en Mi cuenta (es gratis y se saca en un click).");
+  }
+  if (r.status === 429) {
+    throw new Error(tokenPropio()
+      ? "Discogs está limitando tus consultas. Esperá un minuto."
+      : "Discogs está limitando las consultas. Esperá un minuto, o cargá tu propio token de Discogs en Mi cuenta para tener cuota aparte.");
+  }
   if (!r.ok) throw new Error("Discogs no respondió (" + r.status + ")");
   return r.json();
 }
@@ -116,22 +164,24 @@ function elegirTapa(d) {
 }
 
 // Acepta links de release (edición concreta) y de master (usa la principal).
-export async function traerDeDiscogs(link) {
+export async function traerDeDiscogs(link, cabeceras) {
   const mRel = String(link).match(/release\/(\d+)/);
   const mMas = String(link).match(/master\/(\d+)/);
+
+  const tk = await conseguirToken(cabeceras);
 
   let releaseId = null;
   if (mRel) {
     releaseId = mRel[1];
   } else if (mMas) {
-    const master = await pedir(`${API}/masters/${mMas[1]}`);
+    const master = await pedir(`${API}/masters/${mMas[1]}`, tk);
     releaseId = master.main_release;
     if (!releaseId) throw new Error("Ese master no tiene una edición principal");
   } else {
     throw new Error("Pegá un link de Discogs de un disco (con /release/ o /master/)");
   }
 
-  const d = await pedir(`${API}/releases/${releaseId}`);
+  const d = await pedir(`${API}/releases/${releaseId}`, tk);
   const { tracks, videos_extra } = emparejarAudio(d);
 
   return {
