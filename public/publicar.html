@@ -24,7 +24,7 @@
 
 <script type="module">
 import { sb, renderHeader, getUser, getPerfil, GRADOS, toast, fmtPrecio, precioComprador, achicarFoto, CACHE_FOTOS, ADMIN_ID, zonaSelector, authHeaders } from "/js/app.js?v=3";
-import { traerDeDiscogs } from "/js/discogs.js?v=2";
+import { traerDeDiscogs } from "/js/discogs.js?v=3";
 renderHeader("publicar");
 const main = document.getElementById("main");
 
@@ -325,7 +325,7 @@ async function init() {
         // la cuota aparecia siempre agotada aunque nadie usara SURCOGS.
         let j;
         try {
-          j = await traerDeDiscogs(link);
+          j = await traerDeDiscogs(link, await authHeaders());
         } catch (falloNavegador) {
           // Si el navegador no pudo, probamos por el servidor antes de
           // darnos por vencidos.
