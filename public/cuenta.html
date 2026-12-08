@@ -21,6 +21,7 @@
 
 <script type="module">
 import { sb, renderHeader, getUser, getPerfil, fmtPrecio, fotoPrincipal, toast, zonaSelector, authHeaders , achicarFoto, CACHE_FOTOS } from "/js/app.js?v=3";
+import { tokenPropio, guardarTokenPropio } from "/js/discogs.js?v=3";
 
 // Declarada como funcion y no como const: asi esta disponible apenas arranca
 // el script, sin importar en que orden corran las cosas.
@@ -418,6 +419,17 @@ async function renderPanel(user, perfil) {
         return { alias, titular: document.getElementById("q-tit").value.trim() || null };
       } },
 
+    // Guardado en este navegador y no en la base: es una credencial del
+    // vendedor, no un dato del perfil. Sin esto igual se puede publicar:
+    // usamos el token de SURCOGS, que es compartido entre todos.
+    { k: "discogs", tit: "Tu token de Discogs", ico: "💿", privado: true, local: true,
+      por: "Opcional. Con el tuyo, traer datos de Discogs no depende de la cuota compartida. Se saca gratis en discogs.com/settings/developers.",
+      lleno: () => !!tokenPropio(),
+      resumen: () => "Cargado en este navegador",
+      form: () => `<input id="q-dg" placeholder="Pegá acá tu token personal de Discogs" value="${esc(tokenPropio())}" style="flex:1;min-width:220px">
+                   <a class="btn small ghost" href="https://www.discogs.com/settings/developers" target="_blank" rel="noopener" style="flex:none">Sacar el mío</a>`,
+      leer: () => ({ token: document.getElementById("q-dg").value.trim() }) },
+
     { k: "foto", tit: "Tu foto", ico: "📷",
       por: "Un perfil con foto da más confianza que uno con iniciales.",
       lleno: (p) => !!p.avatar_url,
@@ -486,6 +498,12 @@ async function renderPanel(user, perfil) {
         const campo = CAMPOS.find((x) => x.k === f.dataset.form);
         const datos = campo.leer();
         if (datos.error) return toast(datos.error, true);
+        if (campo.local) {
+          guardarTokenPropio(datos.token);
+          abierto = null;
+          toast(datos.token ? "Token guardado en este navegador" : "Token borrado");
+          return pintarPerfil(perfil);
+        }
         const { error } = await sb.from("profiles").update(datos).eq("id", user.id);
         if (error) return toast(error.message, true);
         Object.assign(perfil, datos);
